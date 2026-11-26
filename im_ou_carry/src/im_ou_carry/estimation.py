@@ -88,6 +88,7 @@ def estimate_ou(
     maxiter: int = 1200,
     seed: int = 852,
     compute_standard_errors: bool = True,
+    log_likelihood: Callable[[OUParams], float] | None = None,
 ) -> EstimationResult:
     """Estimate OU parameters using bounded log-parameterization and multi-starts."""
     bounds = [
@@ -99,7 +100,11 @@ def estimate_ou(
 
     def objective(x: np.ndarray) -> float:
         try:
-            value = -kalman_filter(panel, unpack(x), gap_function=gap_function).log_likelihood
+            params = unpack(x)
+            if log_likelihood is None:
+                value = -kalman_filter(panel, params, gap_function=gap_function).log_likelihood
+            else:
+                value = -log_likelihood(params)
             return value if np.isfinite(value) else 1e100
         except (ValueError, FloatingPointError, OverflowError):
             return 1e100

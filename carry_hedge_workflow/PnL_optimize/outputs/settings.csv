@@ -1,0 +1,5 @@
+﻿setting,value
+common,0.1
+far,0.0025
+spot,0.01
+one_way_cost_points,0.2
