@@ -8,7 +8,6 @@ from datetime import date
 from math import isfinite, sqrt
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -22,12 +21,18 @@ else:
 from im_ou_carry.calendar import trading_days_between
 from im_ou_carry.kalman import maturity_loading
 
+if __package__:
+    from . import backtest_plotly, fixed_carry_benchmark
+else:
+    import backtest_plotly
+    import fixed_carry_benchmark
+
 market = history.market
 OUTPUT = market.WORKFLOW / "outputs" / "next_open_backtest"
 MULTIPLIER = 200
 ORIGINAL_LOTS = 100
 ROLL_SESSIONS = 5
-NEAR_CARRY_FIGURE = "near_implied_carry_and_net_difference.png"
+NEAR_CARRY_FIGURE = "near_implied_carry_and_net_difference.html"
 
 
 @dataclass(frozen=True)
@@ -235,25 +240,36 @@ def summarize(daily, cost_points):
     return pd.concat([table, pd.Series(excess, name="comparison")], axis=1).rename_axis("Metric")
 
 
-def write_charts(daily, output):
-    """Plot cumulative marked net P&L and its hedged-minus-naked difference."""
+def write_charts(daily, output, fixed_carry=fixed_carry_benchmark.DEFAULT_CARRY):
+    """Plot cumulative gross and net P&L and pairwise differences."""
+    import plotly.graph_objects as go
+
     dates = pd.to_datetime(daily["execution_date"])
-    for filename, title, series in (
-        ("cumulative_net_pnl.png", "Cumulative net P&L by strategy",
-         {"Naked near": "cumulative_naked_net_pnl_rmb", "Carry hedged": "cumulative_hedged_net_pnl_rmb"}),
-        ("cumulative_net_difference.png", "Cumulative net P&L difference",
-         {"Carry hedged minus naked": "cumulative_net_difference_rmb"}),
-    ):
-        fig, ax = plt.subplots(figsize=(10, 4.8))
-        for label, values in series.items():
-            ax.plot(dates, daily[values] / 1_000_000, label=label)
-        ax.axhline(0, color="gray", linewidth=0.7)
-        ax.set(xlabel="Execution session", ylabel="RMB million", title=title)
-        ax.legend()
-        ax.grid(alpha=0.25)
-        fig.tight_layout()
-        fig.savefig(output / filename, dpi=140)
-        plt.close(fig)
+    charts = {}
+    benchmark = f"Fixed-carry naked near ({100 * fixed_carry:g}%)"
+    for basis in ("gross", "net"):
+        for filename, title, series in (
+            (f"cumulative_{basis}_pnl.html", f"Cumulative {basis} P&L by portfolio", {
+                "Actual naked near": f"cumulative_naked_{basis}_pnl_rmb",
+                "Carry hedged": f"cumulative_hedged_{basis}_pnl_rmb",
+                benchmark: f"cumulative_synthetic_{basis}_pnl_rmb",
+            }),
+            (f"cumulative_{basis}_difference.html", f"Cumulative {basis} P&L differences", {
+                "Hedged minus actual naked": f"cumulative_{basis}_difference_rmb",
+                "Fixed carry minus actual naked": f"cumulative_synthetic_{basis}_difference_rmb",
+                "Hedged minus fixed carry": f"cumulative_hedged_vs_synthetic_{basis}_difference_rmb",
+            }),
+        ):
+            figure = go.Figure()
+            for label, values in series.items():
+                if daily[values].notna().any():
+                    figure.add_scatter(x=dates, y=daily[values] / 1_000_000, name=label, mode="lines",
+                                       hovertemplate="%{y:,.3f} RMB million<extra>%{fullData.name}</extra>")
+            figure.update_xaxes(title_text="Execution session")
+            figure.update_yaxes(title_text="RMB million")
+            charts[filename] = backtest_plotly.format_figure(figure, title)
+            backtest_plotly.export(figure, output / filename)
+    return charts
 
 
 def near_carry_analysis(daily, spot, futures, config):
@@ -295,23 +311,31 @@ def near_carry_analysis(daily, spot, futures, config):
 
 def write_near_carry_figure(matched, output):
     """Plot near implied average carry and cumulative net differences on one date axis."""
+    from plotly.subplots import make_subplots
+
     dates = matched["execution_date"]
-    fig, (carry, pnl) = plt.subplots(2, 1, sharex=True, figsize=(10, 6.8), layout="constrained")
-    carry.plot(dates, matched["implied_near_carry"] * 100, color="#167d77", linewidth=1)
-    carry.set(title="Implied average carry of the held near IM contract", ylabel="Annualized carry (%)")
-    pnl.plot(dates, matched["cumulative_net_difference_rmb"] / 1_000_000, color="#245997")
-    pnl.set(title="Cumulative net P&L difference · Carry hedged minus naked", ylabel="RMB million", xlabel="Execution session")
-    for axis in (carry, pnl):
-        axis.axhline(0, color="gray", linewidth=0.7)
-        axis.grid(alpha=0.25)
-    fig.savefig(output / NEAR_CARRY_FIGURE, dpi=160)
-    plt.close(fig)
+    figure = make_subplots(rows=2, cols=1, shared_xaxes=True, subplot_titles=(
+        "Implied average carry of the held near IM contract", "Cumulative net P&L difference (hedged minus actual naked)",
+    ))
+    figure.add_scatter(x=dates, y=matched["implied_near_carry"] * 100, mode="lines", name="Near carry",
+                       customdata=matched["near_contract"], line_color="#167d77",
+                       hovertemplate="%{customdata} · %{y:.2f}% annualized<extra></extra>", row=1, col=1)
+    figure.add_scatter(x=dates, y=matched["cumulative_net_difference_rmb"] / 1_000_000, mode="lines",
+                       name="Net difference", line_color="#245997",
+                       hovertemplate="%{y:,.3f} RMB million<extra></extra>", row=2, col=1)
+    figure.update_yaxes(title_text="Annualized carry (%)", row=1, col=1)
+    figure.update_yaxes(title_text="RMB million", row=2, col=1)
+    figure.update_xaxes(title_text="Execution session", row=2, col=1)
+    backtest_plotly.format_figure(figure, height=650)
+    backtest_plotly.export(figure, output / NEAR_CARRY_FIGURE)
+    return figure
 
 
-def run(warmup=244, cost_points=0.2, *, data_dir=market.WORKFLOW / "data", output=OUTPUT, through=None):
+def run(warmup=244, cost_points=0.2, *, data_dir=market.WORKFLOW / "data", output=OUTPUT, through=None,
+        fixed_carry=fixed_carry_benchmark.DEFAULT_CARRY, figures=None):
     """Run from local history, storing outputs separately from the live workflow."""
-    if warmup < 20 or not isfinite(cost_points) or cost_points < 0:
-        raise ValueError("Use at least 20 warmup sessions and a finite nonnegative cost.")
+    if warmup < 20 or not isfinite(cost_points) or cost_points < 0 or not isfinite(fixed_carry):
+        raise ValueError("Use at least 20 warmup sessions, a finite nonnegative cost, and a finite fixed carry.")
     config = history.state.load_config(market.RESEARCH / "config.yaml")
     spot, futures, complete, pending, latest_raw = history.backtest_snapshot(data_dir, config, through)
     cutoff = (pending or complete)
@@ -325,17 +349,30 @@ def run(warmup=244, cost_points=0.2, *, data_dir=market.WORKFLOW / "data", outpu
             raise ValueError(f"Insufficient complete sessions. Inspect {output / 'coverage_issues.csv'}.")
         calibrations = history.fit_history(spot, futures, complete, config, warmup, output / "calibrations.csv")
         daily, contracts, execution_issues = run_ledger(futures, complete, calibrations, config, cost_points)
+        if not daily.empty:
+            synthetic, totals, mark_issues = fixed_carry_benchmark.mark_benchmark(
+                contracts, spot, futures, config, fixed_carry, MULTIPLIER,
+            )
+            daily = fixed_carry_benchmark.append_performance(daily, totals)
+            execution_issues += mark_issues
         coverage = pd.DataFrame(issues + execution_issues, columns=["date", "kind", "detail"])
         market.write_csv(coverage, output / "coverage_issues.csv")
         if daily.empty:
             raise ValueError(f"No executable intervals. Inspect {output / 'coverage_issues.csv'}.")
         matched, carry_stats = near_carry_analysis(daily, spot, futures, config)
         summary = pd.concat([summarize(daily, cost_points), carry_stats.to_frame()]).rename_axis("Metric")
+        fixed_summary = fixed_carry_benchmark.summarize(daily, cost_points, fixed_carry)
+        summary = summary.reindex(summary.index.union(fixed_summary.index, sort=False)).rename_axis("Metric")
+        summary["synthetic"] = fixed_summary["synthetic"]
+        summary["comparison"] = summary["comparison"].combine_first(fixed_summary["comparison"])
         market.write_csv(daily, output / "daily_ledger.csv")
         market.write_csv(contracts, output / "contract_ledger.csv")
+        market.write_csv(synthetic, output / "synthetic_marks.csv")
         market.write_csv(summary.reset_index(), output / "summary.csv")
-        write_charts(daily, output)
-        write_near_carry_figure(matched, output)
+        charts = write_charts(daily, output, fixed_carry)
+        charts[NEAR_CARRY_FIGURE] = write_near_carry_figure(matched, output)
+        if figures is not None:
+            figures.update(charts)
     print(f"Latest raw observation {latest_raw}; {len(complete)} complete sessions; {len(pending)} pending.")
     print(f"Executed {len(daily)} sessions through {daily['execution_date'].iloc[-1]}; {len(coverage)} input issues.")
     return summary, coverage, daily
@@ -347,8 +384,11 @@ def main():
     parser.add_argument("--warmup", type=int, default=244, help="Initial number of complete sessions (default 244).")
     parser.add_argument("--cost-points", type=float, default=0.2, help="One-way index-point cost per lot.")
     parser.add_argument("--through", type=date.fromisoformat, help="Optional last execution date.")
+    parser.add_argument("--fixed-carry", type=float, default=fixed_carry_benchmark.DEFAULT_CARRY,
+                        help="Synthetic benchmark annualized carry as a decimal (default 0.10).")
     args = parser.parse_args()
-    summary, _, _ = run(warmup=args.warmup, cost_points=args.cost_points, through=args.through)
+    summary, _, _ = run(warmup=args.warmup, cost_points=args.cost_points, through=args.through,
+                        fixed_carry=args.fixed_carry)
     print(summary.to_string())
 
 

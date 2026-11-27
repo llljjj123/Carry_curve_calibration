@@ -38,4 +38,5 @@ Run [update_carry_state.py](update_carry_state.py) for a state-only update with 
 
 - [x] Run the [backtest notebook](IM_Next_Open_Backtest.ipynb) separately. It calibrates at each signal close, fixes both targets for the next open and accounts for old and new holdings by contract.
 - [x] Save and verify the [daily ledger](outputs/next_open_backtest/daily_ledger.csv), [contract ledger](outputs/next_open_backtest/contract_ledger.csv), [summary](outputs/next_open_backtest/summary.csv), and cumulative net P&L charts.
-- [x] Compare [execution-close near implied carry with cumulative net P&L difference](outputs/next_open_backtest/near_implied_carry_and_net_difference.png) and report same-contract daily co-movement away from rolls.
+- [x] Compare [execution-close near implied carry with cumulative net P&L difference](outputs/next_open_backtest/near_implied_carry_and_net_difference.html) and report same-contract daily co-movement away from rolls.
+- [x] Add a fixed-carry naked benchmark with the actual expiry, holdings, rolls, and costs. Audit the synthetic marks and compare gross and net P&L across the three portfolios.

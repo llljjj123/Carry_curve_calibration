@@ -126,3 +126,27 @@ The executed [daily notebook](carry_hedge_workflow/IM_Carry_Daily.ipynb) retains
 In the saved local-only run, 2026-11-26 raw data was pending. The 2026-11-25 close for the 2026-11-26 hedge session is flagged as a historical illustration. The common carry band triggers a retarget from +53 IM2612 and zero IM2703 to +96 IM2612 and −44 IM2703. The illustrative changes are +43 and −44 lots. At the signal close, spot notional is 0.4627% above benchmark, common +1pp P&L moves from −RMB 29,478.31 to +RMB 52.92, and far-only loss rises from zero to RMB 141,145.35 against a cap of RMB 144,011.60.
 
 Verification covered holding the selected lots, a tighter but feasible cap yielding +93 and −41, an infeasible cap, a one-lot integer conflict, explicit roll liquidation, stale inputs, and an opening price change that breaches the cap without changing selected lots. On the near expiry date the common benchmark is zero and a retarget keeps the original near lots with zero far lots. All saved 100-lot risk-band CSVs reproduced byte for byte in an isolated replay.
+
+## Fixed-carry naked near benchmark
+
+The executed [next-open backtest notebook](carry_hedge_workflow/IM_Next_Open_Backtest.ipynb) now compares actual naked near, carry hedged and fixed-carry naked near. The editable notebook constant `FIXED_CARRY = 0.10` is an annualized decimal. The CLI also accepts `--fixed-carry`. The hypothetical marks use actual same-session CSI 1000 open or close, financing at 1.4% and the actual naked holding’s expiry, with exchange sessions divided by 244. The prior close gets its own remaining maturity. Each roll marks its outgoing and incoming contracts independently. Entry from flat, positions, turnover, per-lot cost and final mark all follow the actual naked ledger.
+
+The saved comparison spans 810 executions from 2023-07-25 to 2026-11-26. November 26 is the latest complete local session and November 27 remains pending. The fixed-carry portfolio matched the actual naked portfolio’s 40 rolls, 8,100 lots of turnover and RMB 324,000 in costs. No synthetic index marks were missing in the executed sample.
+
+| Portfolio | Gross P&L, RMB | Net P&L, RMB |
+| --- | ---: | ---: |
+| Actual naked near | 19,380,000 | 19,056,000 |
+| Carry hedged | 15,942,560 | 14,150,240 |
+| Fixed-carry naked near | 18,924,139 | 18,600,139 |
+
+Fixed carry trailed actual naked by RMB 455,861 gross and net. The carry hedge trailed fixed carry by RMB 2,981,579 gross and RMB 4,449,899 net. The [mark audit](carry_hedge_workflow/outputs/next_open_backtest/synthetic_marks.csv) records both maturity clocks, source index marks, all synthetic prices, holdings, costs and contract-level P&L. The expanded daily ledger adds synthetic overnight, intraday, gross, cost and net columns and matched pairwise differences. The existing near carry figure and its analytics remain in the notebook.
+
+Verified all 809 previously reported actual daily and contract rows exactly, then extended both baselines through November 26. The synthetic audit reconciled every execution, roll, mark, and cost to its actual naked counterpart. Flat-spot tests gave positive convergence for a held discount contract when carry exceeds financing, and zero gross P&L at par when carry equals financing. Removing a required index open flagged that mark and ended the synthetic path before the gap while retaining actual portfolios. The downstream risk-band replay retained the shared baseline interfaces.
+
+## Interactive charts and fixed-carry risk-band comparison
+
+The [next-open notebook](carry_hedge_workflow/IM_Next_Open_Backtest.ipynb) renders all five existing charts in Plotly, and the [risk-band notebook](carry_hedge_workflow/PnL_optimize/IM_Risk_Bands.ipynb) renders its two-panel comparison in Plotly. The saved interactive outputs use native Plotly MIME with hover values, clickable legends and scroll zoom. Standalone HTML uses the local `plotly.min.js` in each output directory. Neither notebook uses PNG displays or Matplotlib. [Next-open net P&L chart](carry_hedge_workflow/outputs/next_open_backtest/cumulative_net_pnl.html) · [Risk-band chart](carry_hedge_workflow/PnL_optimize/outputs/risk_band_pnl.html)
+
+Risk-band reporting adds the passive fixed-carry naked near as a fifth portfolio. It follows the saved next-open carry setting, uses 10% for an older baseline without that setting, and measures differences over its matched dates. Policy metrics are inapplicable to this benchmark. On the saved 810-session sample through 2026-11-26, it matched the next-open benchmark’s RMB 18,924,139.23 gross and RMB 18,600,139.23 net P&L, RMB 324,000 cost and 8,100 lots of turnover. Dates, each daily P&L component and the contract-level marks, lots and costs agreed. Risk policy outputs retained all comparable rows from the previous sample.
+
+Both notebooks were executed and saved. The next-open charts contain 3, 3, 3, 3 and 2 traces. The risk-band figure has five portfolios in each of two panels. A separate 8% carry case reproduced the edited baseline values, and a missing-index-open test limited the synthetic comparison to the matched prefix. Raw data and the live notebook and calibration were unchanged.

@@ -8,14 +8,15 @@ from datetime import date
 from pathlib import Path
 import sys
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from plotly.subplots import make_subplots
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from carry_hedge_workflow import backtest_next_open as baseline
+from carry_hedge_workflow import backtest_plotly, fixed_carry_benchmark
 from carry_hedge_workflow.PnL_optimize.risk_bands import Bands, integer_target, measure
 from im_ou_carry.kalman import maturity_loading
 
@@ -23,6 +24,7 @@ market = baseline.market
 OUTPUT = Path(__file__).resolve().parent / "outputs"
 STRATEGIES = ("naked", "hedged", "band", "capped")
 LABELS = {"naked": "Naked near", "hedged": "Daily full", "band": "Common band", "capped": "Common band + far cap"}
+RISK_FIGURE = "risk_band_pnl.html"
 PERFORMANCE = ("overnight_pnl_rmb", "intraday_pnl_rmb", "gross_pnl_rmb", "net_pnl_rmb", "cost_rmb", "turnover_lots")
 CONSTRAINTS = ("spot", "common", "far")
 
@@ -210,25 +212,74 @@ def summarize(daily):
     return table
 
 
-def write_figure(daily, output):
+def add_fixed_carry(saved, base_summary, daily, contracts, spot, futures, config):
+    """Join a passive counterfactual, with risk-policy statistics left inapplicable."""
+    carry = (
+        float(base_summary.at["Fixed carry (%)", "synthetic"]) / 100
+        if "synthetic" in base_summary and "Fixed carry (%)" in base_summary.index
+        else fixed_carry_benchmark.DEFAULT_CARRY
+    )
+    audit, totals, issues = fixed_carry_benchmark.mark_benchmark(contracts, spot, futures, config, carry, baseline.MULTIPLIER)
+    if "synthetic_net_pnl_rmb" in saved:
+        fields = [f"synthetic_{field}" for field in PERFORMANCE]
+        expected = saved.set_index("execution_date")[fields].dropna()
+        available = totals.set_index("execution_date")
+        shared = available.index.intersection(expected.index)
+        np.testing.assert_allclose(available.loc[shared, fields], expected.loc[shared, fields], rtol=0, atol=1e-8)
+        totals = totals.loc[totals.execution_date.isin(shared)]
+        audit = audit.loc[audit.execution_date.isin(shared)]
+    synthetic = totals.rename(columns=lambda column: column.removeprefix("synthetic_"))
+    reference = daily.set_index(["strategy", "execution_date"])
+    naked = reference.loc["naked", "net_pnl_rmb"]
+    full = reference.loc["hedged"].reindex(synthetic.execution_date)
+    held = audit.loc[audit.new_holdings.gt(0)].set_index("execution_date")
+    synthetic = synthetic.assign(
+        strategy="synthetic", fixed_carry_pct=100 * carry, decision="passive_benchmark",
+        signal_date=synthetic.execution_date.map(held.signal_date), near_contract=synthetic.execution_date.map(held.contract),
+        target_near_lots=synthetic.execution_date.map(held.new_holdings),
+        net_vs_naked_rmb=synthetic.net_pnl_rmb - synthetic.execution_date.map(naked),
+        net_vs_full_rmb=synthetic.net_pnl_rmb - synthetic.execution_date.map(full.net_pnl_rmb),
+    )
+    for field in ("net_pnl_rmb", "net_vs_naked_rmb", "net_vs_full_rmb"):
+        synthetic[f"cumulative_{field}"] = synthetic[field].cumsum()
+    synthetic_contracts = audit.rename(columns={
+        "signal_synthetic_close": "signal_close", "execution_synthetic_open": "fill_open",
+        "execution_synthetic_close": "execution_close",
+    }).assign(strategy="synthetic")
+    stats = {"sessions": len(synthetic), "fixed_carry_pct": 100 * carry}
+    if not synthetic.empty:
+        stats.update(synthetic[list(PERFORMANCE)].sum().to_dict())
+        stats["net_difference_vs_full_rmb"] = synthetic.net_vs_full_rmb.sum()
+        if full.turnover_lots.sum():
+            stats["turnover_reduction_vs_full_pct"] = 100 * (1 - synthetic.turnover_lots.sum() / full.turnover_lots.sum())
+        if full.cost_rmb.sum():
+            stats["cost_reduction_vs_full_pct"] = 100 * (1 - synthetic.cost_rmb.sum() / full.cost_rmb.sum())
+    return synthetic, synthetic_contracts[contracts.columns], stats, carry, issues
+
+
+def write_figure(daily, output, carry):
     """Chart marked net P&L and the incremental net result versus daily full hedging."""
-    fig, axes = plt.subplots(2, 1, sharex=True, figsize=(10, 7.2), layout="constrained")
+    figure = make_subplots(rows=2, cols=1, shared_xaxes=True, subplot_titles=(
+        "Cumulative net P&L", "Cumulative net P&L difference versus daily full hedge",
+    ))
+    labels = {**LABELS, "synthetic": f"Fixed-carry naked near ({100 * carry:g}%)"}
+    colors = dict(zip(labels, ("#245997", "#db7c14", "#18865b", "#c34649", "#7557a4"), strict=True))
     for name, frame in daily.groupby("strategy", sort=False):
         dates = pd.to_datetime(frame.execution_date)
-        for axis, field in zip(axes, ("cumulative_net_pnl_rmb", "cumulative_net_vs_full_rmb"), strict=True):
-            axis.plot(dates, frame[field] / 1_000_000, label=LABELS[name], linewidth=1.3)
-    for axis in axes:
-        axis.axhline(0, color="gray", linewidth=0.6)
-        axis.set_ylabel("RMB million")
-        axis.grid(alpha=0.25)
-    axes[0].set_title("Cumulative net P&L")
-    axes[0].legend(ncol=2)
-    axes[1].set(title="Cumulative net P&L difference versus daily full hedge", xlabel="Execution session")
-    fig.savefig(output / "risk_band_pnl.png", dpi=150)
-    plt.close(fig)
+        for row, field in enumerate(("cumulative_net_pnl_rmb", "cumulative_net_vs_full_rmb"), start=1):
+            figure.add_scatter(
+                x=dates, y=frame[field] / 1_000_000, name=labels[name], mode="lines",
+                legendgroup=name, showlegend=row == 1, line_color=colors[name],
+                hovertemplate="%{y:,.3f} RMB million<extra>%{fullData.name}</extra>", row=row, col=1,
+            )
+    figure.update_yaxes(title_text="RMB million")
+    figure.update_xaxes(title_text="Execution session", row=2, col=1)
+    backtest_plotly.format_figure(figure, height=690)
+    backtest_plotly.export(figure, output / RISK_FIGURE)
+    return figure
 
 
-def run(bands=Bands(), *, output=OUTPUT, baseline_dir=baseline.OUTPUT, data_dir=market.WORKFLOW / "data"):
+def run(bands=Bands(), *, output=OUTPUT, baseline_dir=baseline.OUTPUT, data_dir=market.WORKFLOW / "data", figures=None):
     """Read a stable local snapshot and export everything under the risk-band folder."""
     with market.update_lock(baseline_dir):
         saved = pd.read_csv(baseline_dir / "daily_ledger.csv", float_precision="round_trip")
@@ -251,19 +302,34 @@ def run(bands=Bands(), *, output=OUTPUT, baseline_dir=baseline.OUTPUT, data_dir=
     daily, contracts = replay(saved, futures, config, bands, cost)
     confirm_baselines(daily, saved)
     summary = summarize(daily)
+    synthetic, synthetic_contracts, benchmark_stats, carry, mark_issues = add_fixed_carry(
+        saved, base_summary, daily, contracts, spot, futures, config,
+    )
+    summary = pd.concat([summary, pd.DataFrame([benchmark_stats], index=pd.Index(["synthetic"], name="strategy"))])
     diagnostic, diagnostic_summary = far_diagnostic(saved, spot, futures, config)
     conflicts = daily.loc[daily.structural_conflict | daily.filter(regex="^open_only_.*_breach$").any(axis=1)]
-    settings = pd.Series({**asdict(bands), "one_way_cost_points": cost}, name="value")
+    settings = pd.Series({**asdict(bands), "one_way_cost_points": cost, "fixed_carry": carry}, name="value")
     output.mkdir(parents=True, exist_ok=True)
     with market.update_lock(output):
         for name, table in {
             "settings": settings.rename_axis("setting").reset_index(), "summary": summary.reset_index(),
-            "daily_ledger": daily, "contract_ledger": contracts, "constraint_events": conflicts,
+            "daily_ledger": pd.concat([daily, synthetic], ignore_index=True),
+            "contract_ledger": pd.concat([contracts, synthetic_contracts], ignore_index=True), "constraint_events": conflicts,
             "far_yield_diagnostic": diagnostic, "far_yield_summary": diagnostic_summary,
         }.items():
             market.write_csv(table, output / f"{name}.csv")
-        write_figure(daily, output)
+        chart_data = pd.concat([daily, synthetic], ignore_index=True) if not synthetic.empty else daily
+        figure = write_figure(chart_data, output, carry)
+        if figures is not None:
+            figures[RISK_FIGURE] = figure
     print(f"Reproduced both baselines across {len(saved)} sessions from {saved.execution_date.iloc[0]} to {saved.execution_date.iloc[-1]}.")
+    print(f"Fixed-carry benchmark ({100 * carry:g}% annualized) covers {len(synthetic)}/{len(saved)} matched sessions.")
+    if "synthetic_net_pnl_rmb" not in saved:
+        print("Saved baseline has no fixed-carry records; computed the benchmark from the local spot bars.")
+    if mark_issues:
+        print(f"First unavailable synthetic mark: {mark_issues[0]['date']} ({mark_issues[0]['detail']}).")
+    elif len(synthetic) < len(saved):
+        print("Comparisons use the dates covered by the saved fixed-carry series.")
     return summary, diagnostic_summary
 
 
