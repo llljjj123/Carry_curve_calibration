@@ -150,3 +150,18 @@ The [next-open notebook](carry_hedge_workflow/IM_Next_Open_Backtest.ipynb) rende
 Risk-band reporting adds the passive fixed-carry naked near as a fifth portfolio. It follows the saved next-open carry setting, uses 10% for an older baseline without that setting, and measures differences over its matched dates. Policy metrics are inapplicable to this benchmark. On the saved 810-session sample through 2026-11-26, it matched the next-open benchmark’s RMB 18,924,139.23 gross and RMB 18,600,139.23 net P&L, RMB 324,000 cost and 8,100 lots of turnover. Dates, each daily P&L component and the contract-level marks, lots and costs agreed. Risk policy outputs retained all comparable rows from the previous sample.
 
 Both notebooks were executed and saved. The next-open charts contain 3, 3, 3, 3 and 2 traces. The risk-band figure has five portfolios in each of two panels. A separate 8% carry case reproduced the edited baseline values, and a missing-index-open test limited the synthetic comparison to the matched prefix. Raw data and the live notebook and calibration were unchanged.
+
+## Entry-locked carry comparator
+
+Both the [next-open](carry_hedge_workflow/IM_Next_Open_Backtest.ipynb) and [risk-band](carry_hedge_workflow/PnL_optimize/IM_Risk_Bands.ipynb) notebooks now include a passive entry-locked comparator alongside the 10% fixed-carry benchmark. It takes the actual naked position’s opening futures price, infers carry from that price and the same-session CSI 1000 open, and holds the inferred rate for that contract through its outgoing open or final close. Entries have no prior synthetic mark or overnight P&L. A roll has an independent exit mark and entry fill. The [mark audit](carry_hedge_workflow/outputs/next_open_backtest/entry_locked_marks.csv) records the entry prices, maturity, inferred carry, valuation inputs, signed lots and costs for every spell. The comparator has no role in order sizing. Opening bars are same-session observations and their original tick times are unavailable.
+
+The executed run covered 810 matched sessions through 2026-11-26, with 41 holding spells, 40 rolls, 8,100 lots of turnover and RMB 324,000 in costs. Entry-locked gross P&L was RMB 22,007,316.74 and net P&L was RMB 21,683,316.74. Entry-locked net P&L exceeded actual naked by RMB 2,627,316.74 and fixed carry by RMB 3,083,177.52.
+
+| Actual strategy | Net P&L minus entry-locked, RMB | Daily net tracking error vs entry-locked, RMB |
+| --- | ---: | ---: |
+| Naked near | −2,627,317 | 497,362 |
+| Daily full hedge | −7,533,077 | 483,134 |
+| Common band | −7,815,117 | 485,126 |
+| Common band + far cap | −3,396,637 | 461,594 |
+
+Tracking error is the sample standard deviation of daily net P&L differences over the same set of matched dates. The [risk-band tracking table](carry_hedge_workflow/PnL_optimize/outputs/tracking_error.csv) also includes the actual naked and fixed-carry references. Both notebooks were executed and saved with native Plotly figures. The entry-locked daily and contract marks match across notebooks. Independent checks verified opening fills, carry inference, costs, separate roll legs, per-spell telescoping, convergence at flat spot, the zero-P&L par case, and missing-entry handling. Prior strategy results and the 10% benchmark reproduced exactly. The live notebook, calibration and raw data were preserved.

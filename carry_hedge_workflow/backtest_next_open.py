@@ -253,11 +253,14 @@ def write_charts(daily, output, fixed_carry=fixed_carry_benchmark.DEFAULT_CARRY)
                 "Actual naked near": f"cumulative_naked_{basis}_pnl_rmb",
                 "Carry hedged": f"cumulative_hedged_{basis}_pnl_rmb",
                 benchmark: f"cumulative_synthetic_{basis}_pnl_rmb",
+                "Entry-locked naked near": f"cumulative_entry_locked_{basis}_pnl_rmb",
             }),
             (f"cumulative_{basis}_difference.html", f"Cumulative {basis} P&L differences", {
                 "Hedged minus actual naked": f"cumulative_{basis}_difference_rmb",
                 "Fixed carry minus actual naked": f"cumulative_synthetic_{basis}_difference_rmb",
                 "Hedged minus fixed carry": f"cumulative_hedged_vs_synthetic_{basis}_difference_rmb",
+                "Entry-locked minus actual naked": f"cumulative_entry_locked_{basis}_difference_rmb",
+                "Hedged minus entry-locked": f"cumulative_hedged_vs_entry_locked_{basis}_difference_rmb",
             }),
         ):
             figure = go.Figure()
@@ -355,19 +358,30 @@ def run(warmup=244, cost_points=0.2, *, data_dir=market.WORKFLOW / "data", outpu
             )
             daily = fixed_carry_benchmark.append_performance(daily, totals)
             execution_issues += mark_issues
+            locked, locked_totals, locked_issues = fixed_carry_benchmark.mark_benchmark(
+                contracts, spot, futures, config, None, MULTIPLIER,
+            )
+            daily = fixed_carry_benchmark.append_performance(daily, locked_totals, "entry_locked")
+            execution_issues += locked_issues
         coverage = pd.DataFrame(issues + execution_issues, columns=["date", "kind", "detail"])
         market.write_csv(coverage, output / "coverage_issues.csv")
         if daily.empty:
             raise ValueError(f"No executable intervals. Inspect {output / 'coverage_issues.csv'}.")
         matched, carry_stats = near_carry_analysis(daily, spot, futures, config)
         summary = pd.concat([summarize(daily, cost_points), carry_stats.to_frame()]).rename_axis("Metric")
-        fixed_summary = fixed_carry_benchmark.summarize(daily, cost_points, fixed_carry)
-        summary = summary.reindex(summary.index.union(fixed_summary.index, sort=False)).rename_axis("Metric")
-        summary["synthetic"] = fixed_summary["synthetic"]
-        summary["comparison"] = summary["comparison"].combine_first(fixed_summary["comparison"])
+        for name, carry in (("synthetic", fixed_carry), ("entry_locked", None)):
+            benchmark = fixed_carry_benchmark.summarize(daily, cost_points, carry, name)
+            summary = summary.reindex(summary.index.union(benchmark.index, sort=False)).rename_axis("Metric")
+            summary[name] = benchmark[name]
+            summary["comparison"] = summary["comparison"].combine_first(benchmark["comparison"])
+        returns = daily.set_index("execution_date").filter(regex=r"^(naked|hedged|synthetic|entry_locked)_net_pnl_rmb$")
+        returns = returns.rename(columns=lambda column: column.removesuffix("_net_pnl_rmb"))
+        tracking = fixed_carry_benchmark.tracking_table(returns, ("naked", "hedged"))
         market.write_csv(daily, output / "daily_ledger.csv")
         market.write_csv(contracts, output / "contract_ledger.csv")
         market.write_csv(synthetic, output / "synthetic_marks.csv")
+        market.write_csv(locked, output / "entry_locked_marks.csv")
+        market.write_csv(tracking, output / "tracking_error.csv")
         market.write_csv(summary.reset_index(), output / "summary.csv")
         charts = write_charts(daily, output, fixed_carry)
         charts[NEAR_CARRY_FIGURE] = write_near_carry_figure(matched, output)

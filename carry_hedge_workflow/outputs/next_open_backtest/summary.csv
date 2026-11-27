@@ -1,26 +1,30 @@
-﻿Metric,naked,hedged,comparison,synthetic
-First execution,2023-07-25,2023-07-25,,2023-07-25
-Last execution,2026-11-26,2026-11-26,,2026-11-26
-Execution sessions,810,810,,810
-One-way cost (index points / lot),0.2,0.2,,0.2
-Near rolls,40,40,,40
-Far rolls,0,14,,0
-Turnover (lots),8100,44808,,8100
-Gross P&L (RMB),19379999.99999999,15942559.99999991,,18924139.22575932
-Cost (RMB),324000.0,1792320.0,,324000.0
-Net P&L (RMB),19055999.99999999,14150239.999999912,,18600139.22575932
-Mean absolute +1pp carry exposure (RMB),61168.81850565918,412.1248139269042,,
-Mean absolute spot tracking error (%),0.0,0.39170591099878854,,
-RMS spot tracking error (%),0.0,0.5000577545414546,,
-"Gross P&L difference (hedged minus naked, RMB)",,,-3437440.0000000456,
-"Net P&L difference (hedged minus naked, RMB)",,,-4905760.000000046,
-Mean absolute +1pp carry exposure reduction (%),,,99.32625016471623,
-Near carry vs cumulative net difference (Pearson r),,,0.2970947410419719,
-Near carry vs cumulative net difference (observations),,,810.0,
-Same-contract near carry change vs daily net difference (Pearson r),,,0.3333703226426693,
-Same-contract carry change vs daily net difference (observations),,,769.0,
-Fixed carry (%),,,,10.0
-Synthetic minus naked gross P&L difference (RMB),,,-455860.77424065024,
-Hedged minus synthetic gross P&L difference (RMB),,,-2981579.22575939,
-Synthetic minus naked net P&L difference (RMB),,,-455860.77424065024,
-Hedged minus synthetic net P&L difference (RMB),,,-4449899.225759391,
+﻿Metric,naked,hedged,comparison,synthetic,entry_locked
+First execution,2023-07-25,2023-07-25,,2023-07-25,2023-07-25
+Last execution,2026-11-26,2026-11-26,,2026-11-26,2026-11-26
+Execution sessions,810,810,,810,810
+One-way cost (index points / lot),0.2,0.2,,0.2,0.2
+Near rolls,40,40,,40,40
+Far rolls,0,14,,0,0
+Turnover (lots),8100,44808,,8100,8100
+Gross P&L (RMB),19379999.99999999,15942559.99999991,,18924139.22575932,22007316.744311213
+Cost (RMB),324000.0,1792320.0,,324000.0,324000.0
+Net P&L (RMB),19055999.99999999,14150239.999999912,,18600139.22575932,21683316.744311213
+Mean absolute +1pp carry exposure (RMB),61168.81850565918,412.1248139269042,,,
+Mean absolute spot tracking error (%),0.0,0.39170591099878854,,,
+RMS spot tracking error (%),0.0,0.5000577545414546,,,
+"Gross P&L difference (hedged minus naked, RMB)",,,-3437440.0000000456,,
+"Net P&L difference (hedged minus naked, RMB)",,,-4905760.000000046,,
+Mean absolute +1pp carry exposure reduction (%),,,99.32625016471623,,
+Near carry vs cumulative net difference (Pearson r),,,0.2970947410419719,,
+Near carry vs cumulative net difference (observations),,,810.0,,
+Same-contract near carry change vs daily net difference (Pearson r),,,0.3333703226426693,,
+Same-contract carry change vs daily net difference (observations),,,769.0,,
+Fixed carry (%),,,,10.0,
+Synthetic minus naked gross P&L difference (RMB),,,-455860.77424065024,,
+Hedged minus synthetic gross P&L difference (RMB),,,-2981579.22575939,,
+Synthetic minus naked net P&L difference (RMB),,,-455860.77424065024,,
+Hedged minus synthetic net P&L difference (RMB),,,-4449899.225759391,,
+Entry-locked minus naked gross P&L difference (RMB),,,2627316.7443112205,,
+Hedged minus entry-locked gross P&L difference (RMB),,,-6064756.744311268,,
+Entry-locked minus naked net P&L difference (RMB),,,2627316.7443112205,,
+Hedged minus entry-locked net P&L difference (RMB),,,-7533076.744311268,,
