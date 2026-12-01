@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from math import copysign, floor, isclose, isfinite
 from numbers import Integral
 from pathlib import Path
@@ -16,7 +16,7 @@ else:
     import update_carry_state as state
 
 from im_ou_carry.calendar import is_trading_session, trading_days_between
-from im_ou_carry.kalman import maturity_loading
+from im_ou_carry.kalman import OUParams, maturity_loading
 
 market = state.market
 
@@ -31,6 +31,48 @@ class HedgePlan:
     exposures: pd.DataFrame
     closing_quotes: pd.DataFrame
     calendar: dict
+
+
+@dataclass(frozen=True)
+class QuoteContext:
+    """Validated same-session marks and calibration shared by multiple hedge plans."""
+
+    as_of: date
+    hedge_date: date
+    now: datetime
+    pending: list[date]
+    params: OUParams
+    calibration_end: pd.Timestamp
+    calibration_id: str
+    closing_quotes: pd.DataFrame
+    calendar: dict
+
+
+def quote_context(states, data_dir=market.WORKFLOW / "data", calibration=market.WORKFLOW / "calibration.csv"):
+    """Read the latest valid close independently of the user's selected contracts."""
+    if states.empty:
+        raise ValueError("Run the calibration cell first to establish a dated filtered state.")
+    config = state.load_config(market.RESEARCH / "config.yaml")
+    settings = config["calendar"]
+    closures = tuple(pd.Timestamp(day).date() for day in settings["special_exchange_closures"])
+    now = market.datetime.now(market.SHANGHAI)
+    latest_closed = market.latest_closed_session()
+    latest_state = states.iloc[-1]
+    as_of = pd.Timestamp(latest_state["date"]).date()
+    with market.update_lock(data_dir):
+        params, _, calibration_end, calibration_id = state.load_calibration(calibration)
+        spot, futures = state.read_raw(data_dir)
+        complete, pending = state.session_coverage(latest_closed, spot, futures, config)
+    if not complete or as_of != complete[-1]:
+        raise ValueError("The filtered state is stale or its raw session is incomplete. Rerun the calibration cell.")
+    if latest_state["calibration_id"] != calibration_id or calibration_end.date() > as_of:
+        raise ValueError("The filtered state and active calibration do not match. Rerun the calibration cell.")
+
+    hedge_date = as_of + timedelta(days=1)
+    while not is_trading_session(hedge_date, closures):
+        hedge_date += timedelta(days=1)
+    available = futures.loc[futures["date"].eq(pd.Timestamp(as_of))].set_index("contract")
+    return QuoteContext(as_of, hedge_date, now, pending, params, calibration_end, calibration_id, available, settings)
 
 
 def sizing_prices(as_of, hedge_date, closing, opening_session, near_open, far_open):
@@ -109,6 +151,7 @@ def plan(
     far_open: float | None = None,
     data_dir: Path = market.WORKFLOW / "data",
     calibration: Path = market.WORKFLOW / "calibration.csv",
+    context: QuoteContext | None = None,
 ) -> HedgePlan:
     """Build a dated quote scenario using the latest state and same-date closes."""
     codes = (near.strip().upper(), far.strip().upper())
@@ -117,30 +160,14 @@ def plan(
     holdings = current_near, current_far
     if not all(isinstance(x, Integral) and not isinstance(x, bool) for x in (original, *holdings)) or original <= 0:
         raise ValueError("Original near exposure must be a positive integer and current positions signed integers.")
-    if states.empty:
-        raise ValueError("Run the calibration cell first to establish a dated filtered state.")
-
-    config = state.load_config(market.RESEARCH / "config.yaml")
-    settings = config["calendar"]
-    closures = tuple(pd.Timestamp(day).date() for day in settings["special_exchange_closures"])
-    now = market.datetime.now(market.SHANGHAI)
+    context = context or quote_context(states, data_dir, calibration)
+    as_of, hedge_date = context.as_of, context.hedge_date
+    available = context.closing_quotes
+    settings = context.calendar
+    closures = settings["special_exchange_closures"]
+    now = context.now
     today = now.date()
-    latest_closed = market.latest_closed_session()
-    latest_state = states.iloc[-1]
-    as_of = pd.Timestamp(latest_state["date"]).date()
-    with market.update_lock(data_dir):
-        params, _, calibration_end, calibration_id = state.load_calibration(calibration)
-        spot, futures = state.read_raw(data_dir)
-        complete, pending = state.session_coverage(latest_closed, spot, futures, config)
-    if not complete or as_of != complete[-1]:
-        raise ValueError("The filtered state is stale or its raw session is incomplete. Rerun the calibration cell.")
-    if latest_state["calibration_id"] != calibration_id or calibration_end.date() > as_of:
-        raise ValueError("The filtered state and active calibration do not match. Rerun the calibration cell.")
-
-    hedge_date = as_of + timedelta(days=1)
-    while not is_trading_session(hedge_date, closures):
-        hedge_date += timedelta(days=1)
-    available = futures.loc[futures["date"].eq(pd.Timestamp(as_of))].set_index("contract")
+    params = context.params
     if not set(codes).issubset(available.index):
         listed = ", ".join(available.index)
         raise ValueError(f"Both selected contracts need a close on {as_of}. Available contracts: {listed}.")
@@ -164,8 +191,8 @@ def plan(
     if opening_session is not None:
         positions.insert(5, "Previous close", closing)
 
-    if pending or hedge_date < today:
-        detail = f"data pending from {pending[0]}" if pending else f"hedge session {hedge_date} has passed"
+    if context.pending or hedge_date < today:
+        detail = f"data pending from {context.pending[0]}" if context.pending else f"hedge session {hedge_date} has passed"
         status = f"Historical illustration ({detail})."
     elif opening_session is not None and (hedge_date > today or (now.hour, now.minute) < (9, 30)):
         status = "Next-open price scenario before the intended market open."
@@ -175,8 +202,8 @@ def plan(
     inputs = pd.Series({
         "Closing-price session": str(as_of), "Intended hedge session": str(hedge_date),
         "Sizing quote session": str(quote_date), "Sizing quote basis": quote_basis,
-        "Calibration through": str(calibration_end.date()), "κ (1 / model year)": params.kappa,
-        "Calibration ID": calibration_id[:12],
+        "Calibration through": str(context.calibration_end.date()), "κ (1 / model year)": params.kappa,
+        "Calibration ID": context.calibration_id[:12],
         "Original near lots": original, "Near / far price ratio": prices[0] / prices[1],
         "Rounding": "Nearest whole contract, ties away from zero",
     }, name="Value")
