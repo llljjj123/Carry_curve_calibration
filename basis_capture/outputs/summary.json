@@ -1,0 +1,88 @@
+{
+  "through": "2026-11-26",
+  "warmup_sessions": 244,
+  "execution_cost_points": 0.2,
+  "formula_checks": {
+    "frozen_equal_notional_gross_yuan": 9752.936239437835,
+    "frozen_static_max_error_yuan": 0.0
+  },
+  "comparisons": {
+    "equal_entry_notionals": {
+      "cohorts": 40,
+      "official_settlements": 40,
+      "gross_terminal_rmse_yuan": {
+        "dynamic_terminal_error": 19084.18654103791,
+        "static_terminal_error": 16271.433931630245
+      },
+      "gross_terminal_mae_yuan": {
+        "dynamic_terminal_error": 11241.31637353491,
+        "static_terminal_error": 13375.610400811149
+      },
+      "daily_error_std_yuan": {
+        "dynamic_error": 6718.341640512647,
+        "static_error": 6503.374618964336
+      },
+      "daily_hedge_closer_count": 27,
+      "mean_total_turnover_lots": {
+        "dynamic_turnover_lots": 16.80501175083753,
+        "static_turnover_lots": 4.0915834570032885
+      },
+      "mean_total_cost_yuan": {
+        "dynamic_cost": 672.2004700335012,
+        "static_cost": 163.6633382801315
+      },
+      "mean_open_spot_mismatch_abs_points": 32.07728851878496,
+      "mean_static_open_quantity_mismatch_abs": 0.001501617101241004,
+      "mean_model_shared_variance_fraction": {
+        "hedge_model_shared_share": 0.7184906655015133,
+        "far_model_shared_share": 0.6044509598576405
+      },
+      "realized_projected_shared_innovation_fraction": 0.8383522323128384,
+      "innovation_correlation": 0.6981493966101225,
+      "relative_carry_residual_rmse_bp": {
+        "hedge_relative_residual": 53.247889989013814,
+        "far_relative_residual": 68.9214471144072
+      }
+    },
+    "one_near_one_far": {
+      "cohorts": 40,
+      "official_settlements": 40,
+      "gross_terminal_rmse_yuan": {
+        "dynamic_terminal_error": 18142.661799418463,
+        "static_terminal_error": 15560.639414602438
+      },
+      "gross_terminal_mae_yuan": {
+        "dynamic_terminal_error": 10704.435871607948,
+        "static_terminal_error": 12829.4839524796
+      },
+      "daily_error_std_yuan": {
+        "dynamic_error": 6398.105102207144,
+        "static_error": 6200.519298855342
+      },
+      "daily_hedge_closer_count": 27,
+      "mean_total_turnover_lots": {
+        "dynamic_turnover_lots": 16.128747028046828,
+        "static_turnover_lots": 4.0
+      },
+      "mean_total_cost_yuan": {
+        "dynamic_cost": 645.1498811218731,
+        "static_cost": 160.0
+      },
+      "mean_open_spot_mismatch_abs_points": 34.472620670985336,
+      "mean_static_open_quantity_mismatch_abs": 0.0,
+      "mean_model_shared_variance_fraction": {
+        "hedge_model_shared_share": 0.7184906655015133,
+        "far_model_shared_share": 0.6044509598576405
+      },
+      "realized_projected_shared_innovation_fraction": 0.8383522323128384,
+      "innovation_correlation": 0.6981493966101225,
+      "relative_carry_residual_rmse_bp": {
+        "hedge_relative_residual": 53.247889989013814,
+        "far_relative_residual": 68.9214471144072
+      }
+    }
+  },
+  "issue_counts": {
+    "incomplete_cohort": 1
+  }
+}
